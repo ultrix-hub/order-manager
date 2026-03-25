@@ -277,6 +277,15 @@ tbody tr:hover { background: #F8FAFB; }
         <input type="file" id="importJSON" accept=".json" style="display:none" onchange="importJSON(event)">
       </div>
     </div>
+    <div class="settings-section">
+      <h3>🏭 仕入先マスター</h3>
+      <p class="settings-note" style="margin-bottom:10px">商品ごとに仕入先を設定できます。追加・編集・削除が可能です。</p>
+      <div id="supplierList" style="margin-bottom:12px"></div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <input type="text" class="api-key-input" id="newSupplierInput" placeholder="新しい仕入先名を入力..." style="font-family:inherit" onkeydown="if(event.key==='Enter')addSupplierMaster()" />
+        <button class="action-btn blue" onclick="addSupplierMaster()" style="white-space:nowrap">＋ 追加</button>
+      </div>
+    </div>
   </div>
 
   <!-- アップロード -->
@@ -348,12 +357,15 @@ const firebaseConfig = {
 firebase.initializeApp(firebaseConfig);
 const db = firebase.firestore();
 const ordersRef = db.collection('orders');
+const suppliersRef = db.collection('suppliers');
 
 // ===================================================================
 // データ管理
 // ===================================================================
 const API_KEY_STORAGE = 'esco-order-apikey';
+const DEFAULT_SUPPLIERS = ['PSJ／支店', 'エモーションズ', '朝日木材加工', 'Totsu'];
 let orders = [];
+let suppliers = [];
 let currentFilter = 'すべて';
 let searchText = '';
 let unsubscribe = null;
@@ -397,6 +409,91 @@ async function updateOrder(id, data) {
 
 async function removeOrder(id) {
   await ordersRef.doc(id).delete();
+}
+
+// ===================================================================
+// 仕入先マスター管理
+// ===================================================================
+async function loadSuppliers() {
+  try {
+    const snap = await suppliersRef.orderBy('order').get();
+    suppliers = [];
+    snap.forEach(doc => suppliers.push({ id: doc.id, ...doc.data() }));
+    if (suppliers.length === 0) {
+      for (let i = 0; i < DEFAULT_SUPPLIERS.length; i++) {
+        const docRef = await suppliersRef.add({ name: DEFAULT_SUPPLIERS[i], order: i });
+        suppliers.push({ id: docRef.id, name: DEFAULT_SUPPLIERS[i], order: i });
+      }
+    }
+  } catch(e) {
+    console.error('仕入先読み込みエラー:', e);
+    suppliers = DEFAULT_SUPPLIERS.map((name, i) => ({ id: String(i), name, order: i }));
+  }
+  renderSupplierList();
+}
+
+function renderSupplierList() {
+  const el = document.getElementById('supplierList');
+  if (!el) return;
+  if (suppliers.length === 0) {
+    el.innerHTML = '<div style="color:var(--text-secondary);font-size:13px">登録された仕入先はありません</div>';
+    return;
+  }
+  el.innerHTML = suppliers.map(s => `
+    <div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--border)">
+      <span style="flex:1;font-size:13px;font-weight:500">${esc(s.name)}</span>
+      <button class="icon-btn" onclick="editSupplierMaster('${s.id}','${esc(s.name).replace(/'/g,'\\x27')}')" title="編集">✏️</button>
+      <button class="icon-btn danger" onclick="removeSupplierMaster('${s.id}')" title="削除">🗑️</button>
+    </div>`).join('');
+}
+
+async function addSupplierMaster() {
+  const input = document.getElementById('newSupplierInput');
+  const name = input.value.trim();
+  if (!name) { alert('仕入先名を入力してください'); return; }
+  if (suppliers.some(s => s.name === name)) { alert('同名の仕入先がすでに存在します'); return; }
+  try {
+    const docRef = await suppliersRef.add({ name, order: suppliers.length });
+    suppliers.push({ id: docRef.id, name, order: suppliers.length });
+    input.value = '';
+    renderSupplierList();
+  } catch(e) {
+    alert('追加エラー: ' + e.message);
+  }
+}
+
+async function editSupplierMaster(id, currentName) {
+  const newName = prompt('仕入先名を編集してください', currentName);
+  if (newName === null || newName.trim() === '') return;
+  const name = newName.trim();
+  try {
+    await suppliersRef.doc(id).update({ name });
+    const s = suppliers.find(x => x.id === id);
+    if (s) s.name = name;
+    renderSupplierList();
+  } catch(e) {
+    alert('更新エラー: ' + e.message);
+  }
+}
+
+async function removeSupplierMaster(id) {
+  const s = suppliers.find(x => x.id === id);
+  if (!confirm('「' + (s?.name || '') + '」を削除しますか？')) return;
+  try {
+    await suppliersRef.doc(id).delete();
+    suppliers = suppliers.filter(x => x.id !== id);
+    renderSupplierList();
+  } catch(e) {
+    alert('削除エラー: ' + e.message);
+  }
+}
+
+function getSupplierOptions(selected) {
+  const opts = ['<option value="">（仕入先を選択）</option>'];
+  suppliers.forEach(s => {
+    opts.push(`<option value="${esc(s.name)}"${s.name === selected ? ' selected' : ''}>${esc(s.name)}</option>`);
+  });
+  return opts.join('');
 }
 
 // Firebase接続チェック
@@ -698,8 +795,9 @@ function openDetailModal(id) {
   let itemsHtml = '';
   if (o.items && o.items.length > 0) {
     itemsHtml = `<table class="items-table">
-      <thead><tr><th>商品名</th><th>仕様</th><th style="text-align:right">数量</th><th style="text-align:right">単価</th><th style="text-align:right">金額</th></tr></thead>
+      <thead><tr><th>商品名</th><th>仕様</th><th>仕入先</th><th style="text-align:right">数量</th><th style="text-align:right">単価</th><th style="text-align:right">金額</th></tr></thead>
       <tbody>${o.items.map(i => `<tr><td>${esc(i.productName||'')}</td><td style="color:var(--text-secondary);font-size:11px">${esc(i.spec||'')}</td>
+        <td style="font-size:11px;color:var(--accent)">${esc(i.supplier||'')}</td>
         <td style="text-align:right">${i.quantity||''}</td><td style="text-align:right">${fmtCur(i.unitPrice)}</td><td style="text-align:right;font-weight:600">${fmtCur(i.totalPrice)}</td></tr>`).join('')}</tbody></table>
       <div class="total-row">合計: ${fmtCur(o.grandTotal)}</div>`;
   }
@@ -749,11 +847,39 @@ function openEditModal(order, isNew) {
         <input class="form-input" id="edit_${key}" value="${val}" /></div>`;
     }
   });
-  const itemsText = (order.items||[]).map(i => `${i.productName||''}${i.spec?'('+i.spec+')':''} × ${i.quantity||''} @ ${i.unitPrice||''}`).join('\n');
-  html += `<div class="form-group full"><label class="form-label">商品明細（1行1商品: 商品名 × 数量 @ 単価）</label>
-    <textarea class="form-textarea" id="edit_items" rows="4" placeholder="例: アンテナ分波器(一体型タイプ) × 40 @ 800">${esc(itemsText)}</textarea></div>`;
-  html += `<div class="form-group full"><label class="form-label">合計金額</label>
-    <input class="form-input" id="edit_grandTotal" value="${order.grandTotal||''}" /></div>`;
+  let itemRowsHtml = '';
+  (order.items||[]).forEach(item => {
+    const lineTotal = (Number(item.quantity)||0) * (Number(item.unitPrice)||0);
+    itemRowsHtml += `<tr>
+      <td style="padding:4px"><input class="form-input item-name" value="${esc(item.productName||'')}" style="min-width:130px;width:100%"/></td>
+      <td style="padding:4px"><input class="form-input item-spec" value="${esc(item.spec||'')}" style="min-width:80px;width:100%"/></td>
+      <td style="padding:4px"><select class="form-select item-supplier" style="min-width:110px;width:100%">${getSupplierOptions(item.supplier||'')}</select></td>
+      <td style="padding:4px"><input class="form-input item-qty" type="number" value="${item.quantity||''}" oninput="recalcItems()" style="width:70px;text-align:right"/></td>
+      <td style="padding:4px"><input class="form-input item-price" type="number" value="${item.unitPrice||''}" oninput="recalcItems()" style="width:90px;text-align:right"/></td>
+      <td class="item-total-cell" style="padding:4px 8px;text-align:right;white-space:nowrap;font-weight:600;color:var(--navy)">${lineTotal?fmtCur(lineTotal):''}</td>
+      <td style="padding:4px"><button type="button" class="icon-btn danger" onclick="removeItemRow(this)" title="削除">✕</button></td>
+    </tr>`;
+  });
+  html += `<div class="form-group full">
+    <label class="form-label">商品明細</label>
+    <div style="overflow-x:auto;border:1px solid var(--border);border-radius:8px">
+    <table style="width:100%;border-collapse:collapse;font-size:13px">
+      <thead><tr style="background:#F5F7FA;border-bottom:1px solid var(--border)">
+        <th style="padding:7px 8px;text-align:left;font-size:11px;color:var(--text-secondary);font-weight:600">商品名</th>
+        <th style="padding:7px 8px;text-align:left;font-size:11px;color:var(--text-secondary);font-weight:600">仕様</th>
+        <th style="padding:7px 8px;text-align:left;font-size:11px;color:var(--text-secondary);font-weight:600">仕入先</th>
+        <th style="padding:7px 8px;text-align:right;font-size:11px;color:var(--text-secondary);font-weight:600">数量</th>
+        <th style="padding:7px 8px;text-align:right;font-size:11px;color:var(--text-secondary);font-weight:600">単価</th>
+        <th style="padding:7px 8px;text-align:right;font-size:11px;color:var(--text-secondary);font-weight:600">金額</th>
+        <th style="width:40px"></th>
+      </tr></thead>
+      <tbody id="edit_items_tbody">${itemRowsHtml}</tbody>
+    </table>
+    </div>
+    <button type="button" class="action-btn outline" onclick="addItemRow()" style="margin-top:8px;font-size:12px">＋ 商品追加</button>
+  </div>`;
+  html += `<div class="form-group full"><label class="form-label">合計金額（自動計算）</label>
+    <input class="form-input" id="edit_grandTotal" value="${order.grandTotal||''}" style="text-align:right;font-weight:600;background:#F5F7FA" readonly /></div>`;
   html += `<div class="form-group full"><label class="form-label">備考</label>
     <textarea class="form-textarea" id="edit_notes" rows="2">${esc(order.notes||'')}</textarea></div>`;
   html += `<div class="form-group full"><label class="form-label">📝 社内メモ</label>
@@ -766,6 +892,43 @@ function openEditModal(order, isNew) {
   document.getElementById('editModal').style.display = 'flex';
 }
 function closeEditModal() { document.getElementById('editModal').style.display = 'none'; }
+
+function addItemRow() {
+  const tbody = document.getElementById('edit_items_tbody');
+  if (!tbody) return;
+  const tr = document.createElement('tr');
+  tr.innerHTML = `
+    <td style="padding:4px"><input class="form-input item-name" value="" style="min-width:130px;width:100%"/></td>
+    <td style="padding:4px"><input class="form-input item-spec" value="" style="min-width:80px;width:100%"/></td>
+    <td style="padding:4px"><select class="form-select item-supplier" style="min-width:110px;width:100%">${getSupplierOptions('')}</select></td>
+    <td style="padding:4px"><input class="form-input item-qty" type="number" value="" oninput="recalcItems()" style="width:70px;text-align:right"/></td>
+    <td style="padding:4px"><input class="form-input item-price" type="number" value="" oninput="recalcItems()" style="width:90px;text-align:right"/></td>
+    <td class="item-total-cell" style="padding:4px 8px;text-align:right;white-space:nowrap;font-weight:600;color:var(--navy)"></td>
+    <td style="padding:4px"><button type="button" class="icon-btn danger" onclick="removeItemRow(this)" title="削除">✕</button></td>`;
+  tbody.appendChild(tr);
+  tr.querySelector('.item-name').focus();
+}
+
+function removeItemRow(btn) {
+  btn.closest('tr').remove();
+  recalcItems();
+}
+
+function recalcItems() {
+  const tbody = document.getElementById('edit_items_tbody');
+  if (!tbody) return;
+  let total = 0;
+  tbody.querySelectorAll('tr').forEach(tr => {
+    const qty = Number(tr.querySelector('.item-qty')?.value) || 0;
+    const price = Number(tr.querySelector('.item-price')?.value) || 0;
+    const lineTotal = qty * price;
+    const cell = tr.querySelector('.item-total-cell');
+    if (cell) cell.textContent = lineTotal ? fmtCur(lineTotal) : '';
+    total += lineTotal;
+  });
+  const grandTotalEl = document.getElementById('edit_grandTotal');
+  if (grandTotalEl) grandTotalEl.value = total || '';
+}
 
 async function saveEditModal(id, isNew) {
   const fields = ['issueDate','clientName','orderNumber','status','deliveryDestination',
@@ -781,20 +944,20 @@ async function saveEditModal(id, isNew) {
   data.internalMemo = document.getElementById('edit_internalMemo').value;
   data.grandTotal = Number(document.getElementById('edit_grandTotal').value) || 0;
 
-  const itemsRaw = document.getElementById('edit_items').value.trim();
-  if (itemsRaw) {
-    data.items = itemsRaw.split('\n').filter(l=>l.trim()).map(line => {
-      const match = line.match(/^(.+?)\s*×\s*([\d.]+)\s*@\s*([\d.]+)/);
-      if (match) {
-        const nm = match[1].trim();
-        const sm = nm.match(/^(.+?)\((.+?)\)$/);
-        return { productCode:'', productName: sm?sm[1].trim():nm, spec: sm?sm[2].trim():'',
-          quantity: Number(match[2]), unitPrice: Number(match[3]), totalPrice: Number(match[2])*Number(match[3]) };
+  const tbody = document.getElementById('edit_items_tbody');
+  data.items = [];
+  if (tbody) {
+    tbody.querySelectorAll('tr').forEach(tr => {
+      const name = tr.querySelector('.item-name')?.value.trim() || '';
+      const spec = tr.querySelector('.item-spec')?.value.trim() || '';
+      const supplier = tr.querySelector('.item-supplier')?.value || '';
+      const qty = Number(tr.querySelector('.item-qty')?.value) || 0;
+      const price = Number(tr.querySelector('.item-price')?.value) || 0;
+      if (name || qty) {
+        data.items.push({ productCode:'', productName: name, spec: spec,
+          supplier: supplier, quantity: qty, unitPrice: price, totalPrice: qty * price });
       }
-      return { productCode:'', productName: line.trim(), spec:'', quantity:0, unitPrice:0, totalPrice:0 };
     });
-  } else {
-    data.items = [];
   }
 
   try {
@@ -879,6 +1042,7 @@ function toggleSettings() {
   if (p.style.display==='block') {
     document.getElementById('apiKeyInput').value = getApiKey();
     checkFirebaseConnection();
+    renderSupplierList();
   }
 }
 
@@ -898,6 +1062,7 @@ document.querySelectorAll('.filter-btn').forEach(btn => {
 // ===================================================================
 // 初期化
 // ===================================================================
+loadSuppliers();
 startRealtimeSync();
 </script>
 </body>
