@@ -1,0 +1,904 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>発注管理システム - エスココーポレーション</title>
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+1:wght@300;400;500;600;700&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
+<!-- Firebase SDK -->
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+<style>
+:root {
+  --bg: #F0F2F5;
+  --card: #FFFFFF;
+  --navy: #0B1929;
+  --navy-light: #132F4C;
+  --accent: #2196F3;
+  --accent-hover: #1976D2;
+  --accent-soft: #E3F2FD;
+  --success: #2E7D32;
+  --success-bg: #E8F5E9;
+  --warn: #E65100;
+  --warn-bg: #FFF3E0;
+  --danger: #C62828;
+  --danger-bg: #FFEBEE;
+  --text: #1A2027;
+  --text-secondary: #6B7A8D;
+  --border: #E0E3E7;
+  --shadow: 0 2px 8px rgba(0,0,0,0.06);
+  --shadow-lg: 0 8px 32px rgba(0,0,0,0.10);
+  --radius: 10px;
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body {
+  font-family: 'M PLUS 1', 'Zen Kaku Gothic New', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+}
+
+/* ===== ヘッダー ===== */
+.header {
+  background: linear-gradient(135deg, var(--navy) 0%, var(--navy-light) 100%);
+  color: white;
+  padding: 18px 24px;
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  box-shadow: 0 4px 20px rgba(0,0,0,0.15);
+}
+.header-inner {
+  max-width: 1300px;
+  margin: 0 auto;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.header h1 { font-size: 20px; font-weight: 700; letter-spacing: 1.5px; }
+.header-sub { font-size: 11px; opacity: 0.6; margin-top: 2px; }
+.header-stats { display: flex; gap: 8px; flex-wrap: wrap; }
+.stat-chip {
+  background: rgba(255,255,255,0.12);
+  border: 1px solid rgba(255,255,255,0.15);
+  border-radius: 20px;
+  padding: 5px 14px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.stat-chip.alert { background: rgba(244,67,54,0.2); border-color: rgba(244,67,54,0.3); }
+.stat-chip.sync { background: rgba(76,175,80,0.2); border-color: rgba(76,175,80,0.3); }
+.container { max-width: 1300px; margin: 0 auto; padding: 20px 16px; }
+
+/* ===== アップロード ===== */
+.upload-area {
+  border: 2px dashed var(--border);
+  border-radius: var(--radius);
+  padding: 32px 20px;
+  text-align: center;
+  cursor: pointer;
+  background: var(--card);
+  transition: all 0.25s;
+  margin-bottom: 20px;
+}
+.upload-area:hover, .upload-area.dragover { border-color: var(--accent); background: var(--accent-soft); }
+.upload-area.uploading { cursor: wait; background: #FAFAFA; border-color: var(--accent); }
+.upload-icon { font-size: 40px; margin-bottom: 8px; }
+.upload-title { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
+.upload-sub { font-size: 12px; color: var(--text-secondary); }
+.upload-progress { font-size: 14px; color: var(--accent); font-weight: 600; }
+.upload-buttons { display: flex; gap: 12px; justify-content: center; margin-top: 12px; flex-wrap: wrap; }
+
+/* ===== ツールバー ===== */
+.toolbar { display: flex; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }
+.search-input {
+  flex: 1; min-width: 200px; padding: 10px 14px;
+  border: 1px solid var(--border); border-radius: var(--radius);
+  font-size: 14px; font-family: inherit; outline: none; background: var(--card);
+  transition: border-color 0.2s;
+}
+.search-input:focus { border-color: var(--accent); }
+.filter-btn {
+  padding: 8px 14px; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--card); font-size: 13px; font-family: inherit;
+  cursor: pointer; transition: all 0.15s; white-space: nowrap;
+}
+.filter-btn:hover { border-color: var(--accent); color: var(--accent); }
+.filter-btn.active { background: var(--accent); color: white; border-color: var(--accent); font-weight: 600; }
+.action-btn {
+  padding: 8px 16px; border: none; border-radius: var(--radius);
+  font-size: 13px; font-weight: 600; font-family: inherit;
+  cursor: pointer; white-space: nowrap; transition: all 0.15s;
+}
+.action-btn.green { background: var(--success); color: white; }
+.action-btn.green:hover { background: #1B5E20; }
+.action-btn.blue { background: var(--accent); color: white; }
+.action-btn.blue:hover { background: var(--accent-hover); }
+.action-btn.outline { background: var(--card); color: var(--text-secondary); border: 1px solid var(--border); }
+.action-btn.outline:hover { border-color: var(--accent); color: var(--accent); }
+
+/* ===== テーブル ===== */
+.table-wrap { background: var(--card); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow); }
+.table-scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+thead tr { background: #F5F7FA; border-bottom: 2px solid var(--border); }
+th {
+  padding: 10px 12px; text-align: left; font-weight: 700;
+  color: var(--text-secondary); font-size: 11px; letter-spacing: 0.5px; white-space: nowrap;
+}
+td { padding: 10px 12px; border-bottom: 1px solid #F5F7FA; }
+tbody tr { cursor: pointer; transition: background 0.1s; }
+tbody tr:hover { background: #F8FAFB; }
+.cell-truncate { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cell-mono { font-family: 'SF Mono','Consolas',monospace; font-size: 11px; color: var(--text-secondary); }
+.cell-amount { text-align: right; font-weight: 600; white-space: nowrap; }
+
+/* ===== ステータス ===== */
+.status-badge {
+  display: inline-block; padding: 3px 12px; border-radius: 20px;
+  font-size: 11px; font-weight: 600; cursor: pointer;
+  border: 1px solid transparent; transition: all 0.15s; white-space: nowrap;
+}
+.status-badge:hover { opacity: 0.8; transform: scale(1.05); }
+.status-未手配 { background: var(--danger-bg); color: var(--danger); border-color: #FFCDD2; }
+.status-手配済 { background: var(--warn-bg); color: var(--warn); border-color: #FFE0B2; }
+.status-発送済 { background: var(--accent-soft); color: #1565C0; border-color: #BBDEFB; }
+.status-納品完了 { background: var(--success-bg); color: var(--success); border-color: #C8E6C9; }
+
+/* ===== ボタン ===== */
+.row-actions { display: flex; gap: 4px; }
+.icon-btn {
+  width: 30px; height: 30px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--card); cursor: pointer; font-size: 13px;
+  display: flex; align-items: center; justify-content: center; transition: all 0.15s;
+}
+.icon-btn:hover { border-color: var(--accent); background: var(--accent-soft); }
+.icon-btn.danger:hover { border-color: var(--danger); background: var(--danger-bg); }
+
+/* ===== モーダル ===== */
+.modal-overlay {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.45);
+  display: flex; align-items: center; justify-content: center;
+  z-index: 1000; padding: 16px; animation: fadeIn 0.2s;
+}
+.modal {
+  background: var(--card); border-radius: 16px; width: 100%;
+  max-width: 680px; max-height: 88vh; overflow-y: auto;
+  padding: 28px; box-shadow: var(--shadow-lg); animation: slideUp 0.25s;
+}
+.modal h2 { font-size: 18px; font-weight: 700; margin-bottom: 20px; padding-bottom: 12px; border-bottom: 2px solid var(--border); }
+.modal-close { float: right; background: none; border: none; font-size: 22px; cursor: pointer; color: var(--text-secondary); line-height: 1; }
+.modal-close:hover { color: var(--text); }
+
+/* ===== フォーム ===== */
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.form-group { display: flex; flex-direction: column; }
+.form-group.full { grid-column: 1 / -1; }
+.form-label { font-size: 11px; font-weight: 600; color: var(--text-secondary); margin-bottom: 4px; letter-spacing: 0.3px; }
+.form-input, .form-select, .form-textarea {
+  padding: 9px 12px; border: 1px solid var(--border); border-radius: 8px;
+  font-size: 13px; font-family: inherit; outline: none; transition: border-color 0.2s; background: var(--card);
+}
+.form-input:focus, .form-select:focus, .form-textarea:focus { border-color: var(--accent); }
+.form-textarea { resize: vertical; min-height: 70px; }
+.form-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
+
+/* ===== 詳細 ===== */
+.detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px; }
+.detail-item label { font-size: 10px; color: var(--text-secondary); font-weight: 600; letter-spacing: 0.5px; }
+.detail-item .value { font-size: 14px; font-weight: 500; margin-top: 2px; }
+.items-table { width: 100%; border-collapse: collapse; font-size: 12px; margin: 12px 0; }
+.items-table th { background: #F5F7FA; padding: 6px 8px; border-bottom: 1px solid var(--border); font-size: 10px; }
+.items-table td { padding: 6px 8px; border-bottom: 1px solid #F5F7FA; }
+.total-row { text-align: right; padding: 10px 8px; font-size: 16px; font-weight: 700; color: var(--navy); }
+.memo-box { background: #FFFDE7; border: 1px solid #FFF9C4; border-radius: 8px; padding: 10px; font-size: 13px; margin-top: 8px; }
+.note-box { background: #F5F7FA; border-radius: 8px; padding: 10px; font-size: 13px; margin-top: 8px; }
+
+/* ===== 設定 ===== */
+.settings-section { background: var(--card); border-radius: var(--radius); padding: 20px; margin-bottom: 16px; box-shadow: var(--shadow); }
+.settings-section h3 { font-size: 14px; font-weight: 700; margin-bottom: 12px; color: var(--navy); }
+.api-key-input { width: 100%; padding: 10px 14px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px; font-family: monospace; outline: none; }
+.api-key-input:focus { border-color: var(--accent); }
+.settings-note { font-size: 11px; color: var(--text-secondary); margin-top: 8px; line-height: 1.6; }
+
+/* ===== 空状態 ===== */
+.empty-state { text-align: center; padding: 60px 20px; color: var(--text-secondary); background: var(--card); border-radius: var(--radius); }
+.empty-icon { font-size: 48px; margin-bottom: 12px; }
+.empty-text { font-size: 14px; }
+
+/* ===== アニメ ===== */
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes slideUp { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+.spin { animation: spin 1.2s linear infinite; display: inline-block; }
+@keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.5; } }
+
+/* ===== レスポンシブ ===== */
+@media (max-width: 768px) {
+  .form-grid { grid-template-columns: 1fr; }
+  .detail-grid { grid-template-columns: 1fr; }
+  .header h1 { font-size: 16px; }
+  .toolbar { flex-direction: column; }
+}
+</style>
+</head>
+<body>
+
+<!-- ヘッダー -->
+<div class="header">
+  <div class="header-inner">
+    <div>
+      <h1>📋 発注管理システム</h1>
+      <div class="header-sub">PDFアップロードで自動入力 ・ Firebase同期で社内共有</div>
+    </div>
+    <div class="header-stats">
+      <span class="stat-chip" id="stat-total">全 0 件</span>
+      <span class="stat-chip alert" id="stat-pending">未手配 0</span>
+      <span class="stat-chip sync" id="stat-sync">🟢 同期中</span>
+      <button class="stat-chip" onclick="toggleSettings()" style="cursor:pointer;border:none;color:white;font-family:inherit">⚙️ 設定</button>
+    </div>
+  </div>
+</div>
+
+<div class="container">
+
+  <!-- 設定パネル -->
+  <div id="settingsPanel" style="display:none;">
+    <div class="settings-section">
+      <h3>🔑 Claude APIキー設定</h3>
+      <p class="settings-note" style="margin-bottom:10px">
+        PDFの自動読み取りに必要です。キーはこのブラウザにのみ保存されます。
+      </p>
+      <input type="password" class="api-key-input" id="apiKeyInput" placeholder="sk-ant-api03-..." />
+      <div style="display:flex;gap:8px;margin-top:10px">
+        <button class="action-btn blue" onclick="saveApiKey()">💾 保存</button>
+        <button class="action-btn outline" onclick="testApiKey()">🧪 テスト</button>
+      </div>
+      <div id="apiKeyStatus" class="settings-note" style="margin-top:8px"></div>
+      <p class="settings-note" style="margin-top:12px">
+        <strong>APIキー取得方法：</strong><br>
+        1. <a href="https://console.anthropic.com" target="_blank" style="color:var(--accent)">console.anthropic.com</a> にアクセス<br>
+        2. サインアップ → 左メニュー「API Keys」→「Create Key」<br>
+        3. 表示されたキー（sk-ant-...）をコピーして上に貼り付け
+      </p>
+    </div>
+    <div class="settings-section">
+      <h3>🔥 Firebase接続状態</h3>
+      <div id="firebaseStatus" style="font-size:13px">確認中...</div>
+    </div>
+    <div class="settings-section">
+      <h3>💾 データ管理</h3>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="action-btn green" onclick="exportCSV()">📥 CSV出力</button>
+        <button class="action-btn outline" onclick="exportJSON()">📤 バックアップ（JSON）</button>
+        <button class="action-btn outline" onclick="document.getElementById('importJSON').click()">📥 復元（JSON）</button>
+        <input type="file" id="importJSON" accept=".json" style="display:none" onchange="importJSON(event)">
+      </div>
+    </div>
+  </div>
+
+  <!-- アップロード -->
+  <div class="upload-area" id="uploadArea">
+    <input type="file" id="fileInput" accept=".pdf" style="display:none" />
+    <div id="uploadContent">
+      <div class="upload-icon">📄</div>
+      <div class="upload-title">発注書PDFをここにドロップ</div>
+      <div class="upload-sub">またはクリックしてファイルを選択</div>
+      <div class="upload-buttons">
+        <button class="action-btn blue" onclick="event.stopPropagation();document.getElementById('fileInput').click()">📄 PDF読み取り</button>
+        <button class="action-btn outline" onclick="event.stopPropagation();openManualEntry()">✏️ 手動で入力</button>
+      </div>
+    </div>
+    <div id="uploadProgress" style="display:none">
+      <div class="spin" style="font-size:32px;margin-bottom:8px">⏳</div>
+      <div class="upload-progress" id="progressText">処理中...</div>
+    </div>
+  </div>
+
+  <!-- ツールバー -->
+  <div class="toolbar">
+    <input type="text" class="search-input" id="searchInput" placeholder="🔍 会社名・商品名・発注Noで検索...">
+    <div class="filter-group" style="display:flex;gap:4px;flex-wrap:wrap">
+      <button class="filter-btn active" data-filter="すべて">すべて</button>
+      <button class="filter-btn" data-filter="未手配">未手配</button>
+      <button class="filter-btn" data-filter="手配済">手配済</button>
+      <button class="filter-btn" data-filter="発送済">発送済</button>
+      <button class="filter-btn" data-filter="納品完了">納品完了</button>
+    </div>
+    <button class="action-btn green" onclick="exportCSV()">📥 CSV出力</button>
+  </div>
+
+  <!-- テーブル -->
+  <div id="tableArea"></div>
+</div>
+
+<!-- 詳細モーダル -->
+<div class="modal-overlay" id="detailModal" style="display:none" onclick="closeDetailModal()">
+  <div class="modal" onclick="event.stopPropagation()">
+    <button class="modal-close" onclick="closeDetailModal()">✕</button>
+    <h2>📋 発注詳細</h2>
+    <div id="detailContent"></div>
+  </div>
+</div>
+
+<!-- 編集モーダル -->
+<div class="modal-overlay" id="editModal" style="display:none" onclick="closeEditModal()">
+  <div class="modal" onclick="event.stopPropagation()">
+    <button class="modal-close" onclick="closeEditModal()">✕</button>
+    <h2 id="editTitle">✏️ 編集</h2>
+    <div id="editContent"></div>
+  </div>
+</div>
+
+<script>
+// ===================================================================
+// Firebase初期化
+// ===================================================================
+const firebaseConfig = {
+  apiKey: "AIzaSyAbFBR-uNlG0brUBpy_nHgVsvuUONBQfAA",
+  authDomain: "procurement-42217.firebaseapp.com",
+  projectId: "procurement-42217",
+  storageBucket: "procurement-42217.firebasestorage.app",
+  messagingSenderId: "783302219272",
+  appId: "1:783302219272:web:feb0022b3256d92bcca3bd"
+};
+
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+const ordersRef = db.collection('orders');
+
+// ===================================================================
+// データ管理
+// ===================================================================
+const API_KEY_STORAGE = 'esco-order-apikey';
+let orders = [];
+let currentFilter = 'すべて';
+let searchText = '';
+let unsubscribe = null;
+
+// Firestoreリアルタイム同期
+function startRealtimeSync() {
+  const syncChip = document.getElementById('stat-sync');
+  try {
+    unsubscribe = ordersRef.orderBy('createdAt', 'desc').onSnapshot(snapshot => {
+      orders = [];
+      snapshot.forEach(doc => {
+        orders.push({ id: doc.id, ...doc.data() });
+      });
+      updateStats();
+      renderTable();
+      syncChip.innerHTML = '🟢 同期中';
+      syncChip.style.background = 'rgba(76,175,80,0.2)';
+    }, error => {
+      console.error('Firestore同期エラー:', error);
+      syncChip.innerHTML = '🔴 同期エラー';
+      syncChip.style.background = 'rgba(244,67,54,0.2)';
+    });
+  } catch(e) {
+    console.error('Firestore接続エラー:', e);
+    syncChip.innerHTML = '🔴 接続失敗';
+    syncChip.style.background = 'rgba(244,67,54,0.2)';
+  }
+}
+
+// Firestoreに保存
+async function addOrder(order) {
+  const { id, ...data } = order;
+  const docRef = await ordersRef.add(data);
+  return docRef.id;
+}
+
+async function updateOrder(id, data) {
+  const { id: _, ...updateData } = data;
+  await ordersRef.doc(id).update(updateData);
+}
+
+async function removeOrder(id) {
+  await ordersRef.doc(id).delete();
+}
+
+// Firebase接続チェック
+async function checkFirebaseConnection() {
+  const statusEl = document.getElementById('firebaseStatus');
+  try {
+    await db.collection('_health').doc('check').set({ ts: firebase.firestore.FieldValue.serverTimestamp() });
+    await db.collection('_health').doc('check').delete();
+    statusEl.innerHTML = '✅ <span style="color:var(--success)">Firebase接続OK！データはリアルタイムで社内共有されます。</span>';
+  } catch(e) {
+    statusEl.innerHTML = '❌ <span style="color:var(--danger)">接続エラー: ' + e.message + '</span>';
+  }
+}
+
+function getApiKey() { return localStorage.getItem(API_KEY_STORAGE) || ''; }
+
+function saveApiKey() {
+  const key = document.getElementById('apiKeyInput').value.trim();
+  if (!key) { alert('APIキーを入力してください'); return; }
+  localStorage.setItem(API_KEY_STORAGE, key);
+  document.getElementById('apiKeyStatus').innerHTML = '✅ 保存しました';
+}
+
+async function testApiKey() {
+  const key = getApiKey();
+  if (!key) { alert('先にAPIキーを保存してください'); return; }
+  const status = document.getElementById('apiKeyStatus');
+  status.innerHTML = '⏳ テスト中...';
+  try {
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': key,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true'
+      },
+      body: JSON.stringify({
+        model: 'claude-sonnet-4-20250514',
+        max_tokens: 50,
+        messages: [{ role: 'user', content: 'テスト。「OK」とだけ返してください。' }]
+      })
+    });
+    if (res.ok) {
+      status.innerHTML = '✅ <span style="color:var(--success)">接続成功！PDF読み取りが使えます。</span>';
+    } else {
+      const err = await res.json();
+      status.innerHTML = '❌ <span style="color:var(--danger)">エラー: ' + (err.error?.message || res.status) + '</span>';
+    }
+  } catch(e) {
+    status.innerHTML = '❌ <span style="color:var(--danger)">接続失敗: ' + e.message + '</span>';
+  }
+}
+
+// ===================================================================
+// PDF読み取り
+// ===================================================================
+async function parsePDFWithClaude(base64Data) {
+  const key = getApiKey();
+  if (!key) throw new Error('APIキーが未設定です。右上の⚙️設定からAPIキーを登録してください。');
+
+  const systemPrompt = `あなたは発注書PDFから情報を抽出する専門アシスタントです。
+PDFから以下の情報をJSON形式で抽出してください。必ず以下のJSON形式のみで回答し、他のテキストは一切含めないでください。
+
+{
+  "issueDate": "発行日（YYYY/MM/DD形式）",
+  "orderNumber": "発注No",
+  "clientName": "発注元の会社名・支店名・担当者名をまとめて（例：JTB商事 沖縄（営）島田様）",
+  "deliveryDestination": "得意先・納品先の施設名や会社名",
+  "deliveryAddress": "得意先・納品先の住所（郵便番号含む）",
+  "deliveryPhone": "納品先の電話番号",
+  "desiredDeliveryDate": "納品希望日（YYYY/MM/DD形式）",
+  "items": [
+    {
+      "productCode": "商品コード",
+      "productName": "商品名",
+      "spec": "仕様・メーカー型番",
+      "quantity": 数量,
+      "unitPrice": 仕入単価,
+      "totalPrice": 仕入金額
+    }
+  ],
+  "grandTotal": 合計金額,
+  "notes": "通信欄・備考の内容",
+  "supplier": "発注書の発行元会社名（右上に記載されている会社）"
+}
+
+数量がある商品行のみ抽出してください。空行は無視してください。
+日付はYYYY/MM/DD形式にしてください。金額はカンマなしの数値にしてください。
+情報が見つからない場合は空文字""またはnullにしてください。`;
+
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': key,
+      'anthropic-version': '2023-06-01',
+      'anthropic-dangerous-direct-browser-access': 'true'
+    },
+    body: JSON.stringify({
+      model: 'claude-sonnet-4-20250514',
+      max_tokens: 2000,
+      messages: [{
+        role: 'user',
+        content: [
+          { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: base64Data } },
+          { type: 'text', text: systemPrompt }
+        ]
+      }]
+    })
+  });
+
+  if (!res.ok) {
+    const err = await res.json();
+    throw new Error(err.error?.message || 'API呼び出しに失敗しました');
+  }
+
+  const data = await res.json();
+  const text = data.content.filter(c => c.type === 'text').map(c => c.text).join('');
+  const clean = text.replace(/```json|```/g, '').trim();
+  return JSON.parse(clean);
+}
+
+// ===================================================================
+// ファイルアップロード
+// ===================================================================
+const uploadArea = document.getElementById('uploadArea');
+const fileInput = document.getElementById('fileInput');
+
+uploadArea.addEventListener('click', () => {
+  if (!uploadArea.classList.contains('uploading')) fileInput.click();
+});
+uploadArea.addEventListener('dragover', (e) => { e.preventDefault(); uploadArea.classList.add('dragover'); });
+uploadArea.addEventListener('dragleave', () => { uploadArea.classList.remove('dragover'); });
+uploadArea.addEventListener('drop', (e) => {
+  e.preventDefault(); uploadArea.classList.remove('dragover');
+  if (e.dataTransfer.files[0]) handlePDFUpload(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener('change', (e) => {
+  if (e.target.files[0]) handlePDFUpload(e.target.files[0]);
+  fileInput.value = '';
+});
+
+async function handlePDFUpload(file) {
+  if (file.type !== 'application/pdf') { alert('PDFファイルを選択してください'); return; }
+  if (!getApiKey()) {
+    alert('APIキーが未設定です。\n右上の ⚙️設定 からClaude APIキーを登録してください。\n\nまたは「✏️ 手動で入力」から手動入力もできます。');
+    return;
+  }
+
+  showUploadProgress('PDFを読み込んでいます...');
+  try {
+    const base64 = await new Promise((res, rej) => {
+      const r = new FileReader();
+      r.onload = () => res(r.result.split(',')[1]);
+      r.onerror = () => rej(new Error('ファイル読み込み失敗'));
+      r.readAsDataURL(file);
+    });
+
+    showUploadProgress('🤖 AIが発注書を解析中...');
+    const parsed = await parsePDFWithClaude(base64);
+
+    const newOrder = {
+      createdAt: new Date().toISOString(),
+      issueDate: parsed.issueDate || '',
+      orderNumber: parsed.orderNumber || '',
+      clientName: parsed.clientName || '',
+      deliveryDestination: parsed.deliveryDestination || '',
+      deliveryAddress: parsed.deliveryAddress || '',
+      deliveryPhone: parsed.deliveryPhone || '',
+      desiredDeliveryDate: parsed.desiredDeliveryDate || '',
+      items: parsed.items || [],
+      grandTotal: parsed.grandTotal || 0,
+      notes: parsed.notes || '',
+      supplier: parsed.supplier || '',
+      status: '未手配',
+      orderedDate: '',
+      shippingDate: '',
+      shippingEstimate: '',
+      deliveredDate: '',
+      trackingNumber: '',
+      internalMemo: '',
+      shippingFrom: ''
+    };
+
+    await addOrder(newOrder);
+    showUploadProgress('✅ 読み取り完了！Firestoreに保存しました');
+    setTimeout(hideUploadProgress, 1500);
+
+  } catch(e) {
+    console.error(e);
+    showUploadProgress('❌ ' + e.message);
+    setTimeout(hideUploadProgress, 4000);
+  }
+}
+
+function showUploadProgress(msg) {
+  uploadArea.classList.add('uploading');
+  document.getElementById('uploadContent').style.display = 'none';
+  document.getElementById('uploadProgress').style.display = 'block';
+  document.getElementById('progressText').textContent = msg;
+}
+function hideUploadProgress() {
+  uploadArea.classList.remove('uploading');
+  document.getElementById('uploadContent').style.display = 'block';
+  document.getElementById('uploadProgress').style.display = 'none';
+}
+
+// ===================================================================
+// 手動入力
+// ===================================================================
+function openManualEntry() {
+  const order = {
+    id: '__new__',
+    createdAt: new Date().toISOString(),
+    issueDate: '', orderNumber: '', clientName: '',
+    deliveryDestination: '', deliveryAddress: '', deliveryPhone: '',
+    desiredDeliveryDate: '', items: [], grandTotal: 0,
+    notes: '', supplier: '', status: '未手配',
+    orderedDate: '', shippingDate: '', shippingEstimate: '',
+    deliveredDate: '', trackingNumber: '', internalMemo: '', shippingFrom: ''
+  };
+  openEditModal(order, true);
+}
+
+// ===================================================================
+// テーブル
+// ===================================================================
+function getFilteredOrders() {
+  return orders.filter(o => {
+    if (currentFilter !== 'すべて' && o.status !== currentFilter) return false;
+    if (!searchText) return true;
+    const s = searchText.toLowerCase();
+    return (o.clientName||'').toLowerCase().includes(s)
+      || (o.orderNumber||'').toLowerCase().includes(s)
+      || (o.deliveryDestination||'').toLowerCase().includes(s)
+      || (o.items||[]).some(i => (i.productName||'').toLowerCase().includes(s))
+      || (o.notes||'').toLowerCase().includes(s)
+      || (o.internalMemo||'').toLowerCase().includes(s);
+  });
+}
+
+function renderTable() {
+  const filtered = getFilteredOrders();
+  const area = document.getElementById('tableArea');
+  if (filtered.length === 0) {
+    area.innerHTML = `<div class="empty-state"><div class="empty-icon">📭</div>
+      <div class="empty-text">${orders.length === 0 ? '発注書PDFをアップロードして始めましょう' : '該当するデータがありません'}</div></div>`;
+    return;
+  }
+  let html = `<div class="table-wrap"><div class="table-scroll"><table>
+    <thead><tr><th>発行日</th><th>会社・担当者</th><th>発注No</th><th>ステータス</th><th>送り先</th><th>商品</th><th>合計金額</th><th>納品希望日</th><th>操作</th></tr></thead><tbody>`;
+  filtered.forEach(o => {
+    const items = (o.items||[]).map(i => i.productName + '×' + i.quantity).join('、');
+    html += `<tr onclick="openDetailModal('${o.id}')">
+      <td style="white-space:nowrap">${esc(o.issueDate||'')}</td>
+      <td class="cell-truncate">${esc(o.clientName||'')}</td>
+      <td class="cell-mono">${esc(o.orderNumber||'')}</td>
+      <td onclick="event.stopPropagation()"><span class="status-badge status-${o.status}" onclick="cycleStatus('${o.id}')">${o.status} ▾</span></td>
+      <td class="cell-truncate">${esc(o.deliveryDestination||'')}</td>
+      <td class="cell-truncate" style="max-width:220px">${esc(items)}</td>
+      <td class="cell-amount">${fmtCur(o.grandTotal)}</td>
+      <td style="white-space:nowrap">${esc(o.desiredDeliveryDate||'')}</td>
+      <td onclick="event.stopPropagation()"><div class="row-actions">
+        <button class="icon-btn" onclick="openEditModalById('${o.id}')" title="編集">✏️</button>
+        <button class="icon-btn danger" onclick="deleteOrder('${o.id}')" title="削除">🗑️</button>
+      </div></td></tr>`;
+  });
+  html += '</tbody></table></div></div>';
+  area.innerHTML = html;
+}
+
+async function cycleStatus(id) {
+  const statuses = ['未手配','手配済','発送済','納品完了'];
+  const o = orders.find(x => x.id === id);
+  if (!o) return;
+  const idx = statuses.indexOf(o.status);
+  const newStatus = statuses[(idx + 1) % statuses.length];
+  await updateOrder(id, { status: newStatus });
+}
+
+async function deleteOrder(id) {
+  if (!confirm('この発注データを削除しますか？')) return;
+  await removeOrder(id);
+  closeDetailModal();
+}
+
+function openEditModalById(id) {
+  const o = orders.find(x => x.id === id);
+  if (o) openEditModal(o, false);
+}
+
+// ===================================================================
+// 詳細モーダル
+// ===================================================================
+function openDetailModal(id) {
+  const o = orders.find(x => x.id === id);
+  if (!o) return;
+  let itemsHtml = '';
+  if (o.items && o.items.length > 0) {
+    itemsHtml = `<table class="items-table">
+      <thead><tr><th>商品名</th><th>仕様</th><th style="text-align:right">数量</th><th style="text-align:right">単価</th><th style="text-align:right">金額</th></tr></thead>
+      <tbody>${o.items.map(i => `<tr><td>${esc(i.productName||'')}</td><td style="color:var(--text-secondary);font-size:11px">${esc(i.spec||'')}</td>
+        <td style="text-align:right">${i.quantity||''}</td><td style="text-align:right">${fmtCur(i.unitPrice)}</td><td style="text-align:right;font-weight:600">${fmtCur(i.totalPrice)}</td></tr>`).join('')}</tbody></table>
+      <div class="total-row">合計: ${fmtCur(o.grandTotal)}</div>`;
+  }
+  document.getElementById('detailContent').innerHTML = `
+    <div class="detail-grid">
+      ${df('発行日',o.issueDate)}${df('ステータス','<span class="status-badge status-'+o.status+'">'+o.status+'</span>')}
+      ${df('会社・担当者',o.clientName)}${df('発注No',o.orderNumber)}
+      ${df('送り先',o.deliveryDestination)}${df('納品希望日',o.desiredDeliveryDate)}
+      ${df('仕入先発注日',o.orderedDate)}${df('発送予定日',o.shippingEstimate)}
+      ${df('発送日',o.shippingDate)}${df('納品日',o.deliveredDate)}
+      ${df('仕入先・発送元',o.shippingFrom)}${df('送り状No',o.trackingNumber)}
+    </div>
+    <div style="margin-bottom:12px"><label style="font-size:10px;color:var(--text-secondary);font-weight:600">送り先住所</label>
+      <div style="font-size:13px;margin-top:2px">${esc(o.deliveryAddress||'—')}</div></div>
+    <div style="margin-bottom:12px"><label style="font-size:10px;color:var(--text-secondary);font-weight:600">商品明細</label>
+      ${itemsHtml||'<div style="color:var(--text-secondary);font-size:13px;margin-top:4px">—</div>'}</div>
+    ${o.notes?'<div><label style="font-size:10px;color:var(--text-secondary);font-weight:600">備考（発注書）</label><div class="note-box">'+esc(o.notes)+'</div></div>':''}
+    ${o.internalMemo?'<div style="margin-top:8px"><label style="font-size:10px;color:var(--text-secondary);font-weight:600">📝 社内メモ</label><div class="memo-box">'+esc(o.internalMemo)+'</div></div>':''}
+    <div class="form-actions"><button class="action-btn blue" onclick="closeDetailModal();openEditModalById('${o.id}')">✏️ 編集する</button></div>`;
+  document.getElementById('detailModal').style.display = 'flex';
+}
+function closeDetailModal() { document.getElementById('detailModal').style.display = 'none'; }
+function df(label,val) { return `<div class="detail-item"><label>${label}</label><div class="value">${val||'—'}</div></div>`; }
+
+// ===================================================================
+// 編集モーダル
+// ===================================================================
+function openEditModal(order, isNew) {
+  document.getElementById('editTitle').textContent = isNew ? '📝 新規登録' : '✏️ 編集';
+  const fields = [
+    ['issueDate','発行日','text'],['clientName','会社・担当者名','text'],
+    ['orderNumber','発注No','text'],['status','ステータス','select',['未手配','手配済','発送済','納品完了']],
+    ['deliveryDestination','送り先','text'],['deliveryAddress','送り先住所','text'],
+    ['desiredDeliveryDate','納品希望日','text'],['orderedDate','仕入先発注日','text'],
+    ['shippingEstimate','発送予定日','text'],['shippingDate','発送日','text'],
+    ['deliveredDate','納品日','text'],['shippingFrom','仕入先・発送元','text'],
+    ['trackingNumber','送り状No','text'],['supplier','発注書発行元','text'],
+  ];
+  let html = '<div class="form-grid">';
+  fields.forEach(([key,label,type,opts]) => {
+    const val = esc(order[key]||'');
+    if (type==='select') {
+      html += `<div class="form-group"><label class="form-label">${label}</label>
+        <select class="form-select" id="edit_${key}">${opts.map(o=>`<option value="${o}" ${o===order[key]?'selected':''}>${o}</option>`).join('')}</select></div>`;
+    } else {
+      html += `<div class="form-group"><label class="form-label">${label}</label>
+        <input class="form-input" id="edit_${key}" value="${val}" /></div>`;
+    }
+  });
+  const itemsText = (order.items||[]).map(i => `${i.productName||''}${i.spec?'('+i.spec+')':''} × ${i.quantity||''} @ ${i.unitPrice||''}`).join('\n');
+  html += `<div class="form-group full"><label class="form-label">商品明細（1行1商品: 商品名 × 数量 @ 単価）</label>
+    <textarea class="form-textarea" id="edit_items" rows="4" placeholder="例: アンテナ分波器(一体型タイプ) × 40 @ 800">${esc(itemsText)}</textarea></div>`;
+  html += `<div class="form-group full"><label class="form-label">合計金額</label>
+    <input class="form-input" id="edit_grandTotal" value="${order.grandTotal||''}" /></div>`;
+  html += `<div class="form-group full"><label class="form-label">備考</label>
+    <textarea class="form-textarea" id="edit_notes" rows="2">${esc(order.notes||'')}</textarea></div>`;
+  html += `<div class="form-group full"><label class="form-label">📝 社内メモ</label>
+    <textarea class="form-textarea" id="edit_internalMemo" rows="2" style="background:#FFFDE7">${esc(order.internalMemo||'')}</textarea></div>`;
+  html += '</div>';
+  html += `<div class="form-actions">
+    <button class="action-btn outline" onclick="closeEditModal()">キャンセル</button>
+    <button class="action-btn blue" onclick="saveEditModal('${order.id}',${!!isNew})">💾 保存</button></div>`;
+  document.getElementById('editContent').innerHTML = html;
+  document.getElementById('editModal').style.display = 'flex';
+}
+function closeEditModal() { document.getElementById('editModal').style.display = 'none'; }
+
+async function saveEditModal(id, isNew) {
+  const fields = ['issueDate','clientName','orderNumber','status','deliveryDestination',
+    'deliveryAddress','desiredDeliveryDate','orderedDate','shippingEstimate','shippingDate',
+    'deliveredDate','shippingFrom','trackingNumber','supplier'];
+  let data = { createdAt: new Date().toISOString() };
+  if (!isNew) {
+    const existing = orders.find(o => o.id === id);
+    if (existing) data.createdAt = existing.createdAt;
+  }
+  fields.forEach(key => { const el = document.getElementById('edit_'+key); if(el) data[key] = el.value; });
+  data.notes = document.getElementById('edit_notes').value;
+  data.internalMemo = document.getElementById('edit_internalMemo').value;
+  data.grandTotal = Number(document.getElementById('edit_grandTotal').value) || 0;
+
+  const itemsRaw = document.getElementById('edit_items').value.trim();
+  if (itemsRaw) {
+    data.items = itemsRaw.split('\n').filter(l=>l.trim()).map(line => {
+      const match = line.match(/^(.+?)\s*×\s*([\d.]+)\s*@\s*([\d.]+)/);
+      if (match) {
+        const nm = match[1].trim();
+        const sm = nm.match(/^(.+?)\((.+?)\)$/);
+        return { productCode:'', productName: sm?sm[1].trim():nm, spec: sm?sm[2].trim():'',
+          quantity: Number(match[2]), unitPrice: Number(match[3]), totalPrice: Number(match[2])*Number(match[3]) };
+      }
+      return { productCode:'', productName: line.trim(), spec:'', quantity:0, unitPrice:0, totalPrice:0 };
+    });
+  } else {
+    data.items = [];
+  }
+
+  try {
+    if (isNew) {
+      await addOrder(data);
+    } else {
+      await updateOrder(id, data);
+    }
+    closeEditModal();
+  } catch(e) {
+    alert('保存エラー: ' + e.message);
+  }
+}
+
+// ===================================================================
+// CSV出力
+// ===================================================================
+function exportCSV() {
+  const filtered = getFilteredOrders();
+  const headers = ['発行日','会社・担当者名','取引先発注No','ステータス','仕入先発注日','発送予定日','発送日','納品日','送り先','送り先住所','商品','仕入先・発送元','送り状No','合計金額','備考','社内メモ'];
+  const rows = filtered.map(o => [
+    o.issueDate, o.clientName, o.orderNumber, o.status,
+    o.orderedDate, o.shippingEstimate, o.shippingDate, o.deliveredDate,
+    o.deliveryDestination, o.deliveryAddress,
+    (o.items||[]).map(i=>i.productName+'×'+i.quantity).join('／'),
+    o.shippingFrom||o.supplier, o.trackingNumber, o.grandTotal, o.notes, o.internalMemo
+  ]);
+  const bom = '\uFEFF';
+  const csv = bom + [headers,...rows].map(r => r.map(c => '"'+String(c||'').replace(/"/g,'""')+'"').join(',')).join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = '発注リスト_'+new Date().toISOString().slice(0,10)+'.csv';
+  a.click();
+}
+
+// ===================================================================
+// バックアップ / 復元
+// ===================================================================
+function exportJSON() {
+  const blob = new Blob([JSON.stringify(orders, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = '発注データ_'+new Date().toISOString().slice(0,10)+'.json';
+  a.click();
+}
+
+async function importJSON(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async () => {
+    try {
+      const data = JSON.parse(reader.result);
+      if (!Array.isArray(data)) throw new Error('不正なデータ');
+      if (!confirm(data.length + '件のデータをFirestoreにインポートします。よろしいですか？')) return;
+      for (const item of data) {
+        const { id, ...rest } = item;
+        await ordersRef.add(rest);
+      }
+      alert('インポート完了！');
+    } catch(err) {
+      alert('読み込み失敗: ' + err.message);
+    }
+  };
+  reader.readAsText(file);
+  e.target.value = '';
+}
+
+// ===================================================================
+// ユーティリティ
+// ===================================================================
+function fmtCur(n) { if(!n && n!==0) return ''; return Number(n).toLocaleString('ja-JP')+'円'; }
+function esc(s) { if(!s) return ''; return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function updateStats() {
+  document.getElementById('stat-total').textContent = '全 '+orders.length+' 件';
+  document.getElementById('stat-pending').textContent = '未手配 '+orders.filter(o=>o.status==='未手配').length;
+}
+function toggleSettings() {
+  const p = document.getElementById('settingsPanel');
+  p.style.display = p.style.display==='none' ? 'block' : 'none';
+  if (p.style.display==='block') {
+    document.getElementById('apiKeyInput').value = getApiKey();
+    checkFirebaseConnection();
+  }
+}
+
+// ===================================================================
+// イベント
+// ===================================================================
+document.getElementById('searchInput').addEventListener('input', e => { searchText = e.target.value; renderTable(); });
+document.querySelectorAll('.filter-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentFilter = btn.dataset.filter;
+    renderTable();
+  });
+});
+
+// ===================================================================
+// 初期化
+// ===================================================================
+startRealtimeSync();
+</script>
+</body>
+</html>
